@@ -1,0 +1,184 @@
+// Sálemdeme — система лицевых счетов
+// Деньги хранятся в целых тенге (Int), копеек нет.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─────────────────────────────────────────────────────────────
+// ПОЛЬЗОВАТЕЛИ
+// Регистрации нет. Все учётные записи создаёт администратор.
+// role: "ADMIN" | "INMATE"  (SQLite не поддерживает enum)
+// ─────────────────────────────────────────────────────────────
+model User {
+  id           String @id @default(cuid())
+  login        String @unique
+  passwordHash String
+  role         String @default("INMATE")
+
+  // Личные данные осуждённого
+  fullName  String
+  iin       String? // ИИН
+  facility  String? // учреждение
+  unit      String? // отряд
+  birthDate DateTime?
+  note      String? // служебная заметка админа
+
+  // "фио логин иин" в нижнем регистре. Нужен потому, что SQLite не умеет
+  // регистронезависимый LIKE для кириллицы: сравниваем заведомо нижний регистр.
+  searchIndex String @default("")
+
+  // Счёт
+  balance      Int  @default(0) // остаток, ₸. Меняется ТОЛЬКО вместе с Transaction
+  monthlyLimit Int? // лимит трат в месяц, ₸. null = без лимита
+
+  isActive Boolean @default(true) // false = доступ заблокирован, данные сохранены
+
+  // Денормализованные агрегаты — нужны админу для сортировки и фильтров
+  totalDeposited Int       @default(0) // всего зачислено за всё время
+  totalSpent     Int       @default(0) // всего потрачено за всё время
+  ordersCount    Int       @default(0)
+  lastOrderAt    DateTime?
+  lastLoginAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Кто из админов завёл эту запись
+  createdById  String?
+  createdBy    User?   @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdUsers User[]  @relation("UserCreatedBy")
+
+  orders           Order[]
+  transactions     Transaction[] @relation("TransactionOwner")
+  performedActions Transaction[] @relation("TransactionAdmin")
+  processedOrders  Order[]       @relation("OrderProcessedBy")
+
+  @@index([role, isActive])
+  @@index([balance])
+  @@index([totalDeposited])
+  @@index([fullName])
+  @@index([searchIndex])
+}
+
+// ─────────────────────────────────────────────────────────────
+// КАТАЛОГ
+// ─────────────────────────────────────────────────────────────
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  emoji     String    @default("📦")
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  products  Product[]
+
+  @@index([sortOrder])
+}
+
+model Product {
+  id         String   @id @default(cuid())
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+  price       Int // ₸
+  unit        String? // "кг", "шт", "уп." — null для готовых блюд
+  emoji       String  @default("📦")
+  badge       String? // "Хит", "Сэт", "Подарок"
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId, sortOrder])
+  @@index([isActive])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ЗАКАЗЫ
+// status: "NEW" | "ACCEPTED" | "DELIVERED" | "CANCELLED"
+// ─────────────────────────────────────────────────────────────
+model Order {
+  id     Int    @id @default(autoincrement()) // он же человекочитаемый номер заказа
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  status  String  @default("NEW")
+  total   Int
+  comment String?
+
+  items        OrderItem[]
+  transactions Transaction[]
+
+  processedById String?
+  processedBy   User?     @relation("OrderProcessedBy", fields: [processedById], references: [id], onDelete: SetNull)
+  processedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+// Позиции хранят снимок названия и цены на момент покупки:
+// изменение прайса не должно задним числом менять сумму старого заказа.
+model OrderItem {
+  id      String @id @default(cuid())
+  orderId Int
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  name     String
+  price    Int
+  unit     String?
+  emoji    String  @default("📦")
+  qty      Int
+  subtotal Int
+
+  @@index([orderId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ЖУРНАЛ ОПЕРАЦИЙ ПО СЧЁТУ
+// Append-only. Никогда не редактируется и не удаляется —
+// единственный источник правды по деньгам.
+// type: "DEPOSIT" | "WITHDRAWAL" | "PURCHASE" | "REFUND"
+// amount: со знаком. + приход, − расход.
+// ─────────────────────────────────────────────────────────────
+model Transaction {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation("TransactionOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  type         String
+  amount       Int
+  balanceAfter Int // остаток после операции — для сверки журнала
+  comment      String?
+
+  orderId Int?
+  order   Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  // Кто провёл операцию. null = система (автосписание при покупке).
+  adminId String?
+  admin   User?   @relation("TransactionAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@index([createdAt])
+}

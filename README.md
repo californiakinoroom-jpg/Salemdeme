@@ -1,36 +1,112 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sálemdeme — система лицевых счетов
 
-## Getting Started
+Закрытая служебная система для магазина и кухни, обслуживающих осуждённых.
+У каждого осуждённого свой лицевой счёт с виртуальным балансом. Деньги на счёт
+зачисляет и списывает **только администратор**. Осуждённый выбирает товары из
+каталога и оплачивает их с баланса.
 
-First, run the development server:
+Самостоятельной регистрации нет. Единственная точка входа — форма логина;
+учётные записи создаёт администратор, задавая логин, пароль и ФИО.
+
+## Возможности
+
+**Осуждённый**
+- вход по логину и паролю, выданным администратором
+- баланс всегда на виду в шапке
+- каталог на 146 позиций в 13 категориях, поиск и фильтр по категориям
+- корзина переживает перезагрузку страницы
+- оформление заказа со списанием с баланса
+- история заказов и полный журнал операций по счёту
+
+**Администратор**
+- сводка: сколько всего на счетах, зачислено, потрачено, сколько новых заказов
+- список всех осуждённых с поиском по ФИО, логину и ИИН
+- фильтры: статус, диапазон баланса, наличие пополнений, учреждение
+- сортировка: по балансу, пополнениям, тратам, числу заказов, дате
+- создание и удаление учётных записей, блокировка доступа, смена пароля
+- зачисление и списание средств с обязательным основанием
+- необязательный месячный лимит трат на каждого осуждённого
+- обработка заказов: принять, выдать, отменить с автоматическим возвратом денег
+- управление каталогом: цены и видимость позиций
+
+## Технологии
+
+Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Prisma 7 · SQLite
+
+## Запуск
 
 ```bash
+npm install
+cp .env.example .env        # заполните AUTH_SECRET
+npm run db:migrate          # создать структуру базы
+npm run db:seed             # администратор + каталог
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Откройте http://localhost:3000 — вас перенаправит на форму входа.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Учётные данные администратора задаются в `.env` (`SEED_ADMIN_LOGIN` /
+`SEED_ADMIN_PASSWORD`). **Смените пароль перед вводом в эксплуатацию.**
+Сид также создаёт демонстрационный аккаунт `demo` — удалите его в бою
+или запустите сид с `SEED_DEMO=false`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Команды
 
-## Learn More
+| Команда | Назначение |
+|---|---|
+| `npm run dev` | Сервер разработки |
+| `npm run build` | Сборка |
+| `npm run typecheck` | Проверка типов |
+| `npm run test:ledger` | Проверки денежной логики |
+| `npm run db:migrate` | Применить миграции |
+| `npm run db:seed` | Заполнить базу |
+| `npm run db:studio` | Просмотр базы в браузере |
+| `npm run db:reset` | Сбросить базу и заполнить заново |
 
-To learn more about Next.js, take a look at the following resources:
+## Как устроены деньги
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Это самая ответственная часть системы, поэтому она отделена от интерфейса —
+весь код в `src/lib/ledger.ts`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. **Журнал операций (`Transaction`) — единственный источник правды.**
+   Записи только добавляются, никогда не изменяются и не удаляются. Каждая
+   хранит сумму со знаком, тип операции, остаток после неё, основание и того,
+   кто её провёл.
+2. **Баланс и запись в журнале меняются в одной транзакции базы.** Разойтись
+   они не могут даже при сбое.
+3. **Баланс не может уйти в минус.** Проверка выполняется на сервере внутри
+   транзакции, а не в интерфейсе, поэтому её нельзя обойти.
+4. **Цены берутся из базы**, а не из данных, присланных браузером.
+5. **Позиции заказа хранят снимок названия и цены** на момент покупки —
+   изменение прайса не меняет сумму уже оформленных заказов.
+6. **Отмена заказа возвращает деньги** и не срабатывает дважды.
 
-## Deploy on Vercel
+Поведение закреплено проверками в `scripts/test-ledger.ts` (20 сценариев,
+включая попытку потратить больше остатка и повторный возврат). Запуск —
+`npm run test:ledger`, работает на отдельной временной базе.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Развёртывание
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Локально используется SQLite — файл `dev.db` в корне проекта. Он подходит для
+одного сервера. Для размещения на платформе без постоянного диска (например
+Vercel) переключите `datasource` в `prisma/schema.prisma` на `postgresql`,
+замените адаптер в `src/lib/prisma.ts` на `@prisma/adapter-pg` и заново
+примените миграции.
+
+Обязательно задайте `AUTH_SECRET` (не короче 32 символов) и работайте по HTTPS —
+сессионная cookie помечается `secure` в production.
+
+## Структура
+
+```
+prisma/schema.prisma      структура базы
+prisma/seed.ts            администратор и каталог
+scripts/test-ledger.ts    проверки денежной логики
+src/lib/ledger.ts         все движения денег
+src/lib/auth.ts           сессии, хеширование паролей, проверка ролей
+src/actions/              серверные действия
+src/app/login/            единственная точка входа
+src/app/cabinet/          кабинет осуждённого
+src/app/admin/            панель администратора
+_legacy/                  исходная витрина, источник каталога
+```

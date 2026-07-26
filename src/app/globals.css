@@ -1,26 +1,63 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+  Служебная система, а не витрина. Приоритеты оформления:
+  крупный шрифт, высокий контраст, большие цели нажатия —
+  экран может быть дешёвым Android-телефоном или планшетом-терминалом.
+*/
+
+@theme {
+  --color-brand-50: #fff5f0;
+  --color-brand-100: #ffe4d6;
+  --color-brand-200: #ffc7ad;
+  --color-brand-500: #e8430a;
+  --color-brand-600: #c93707;
+  --color-brand-700: #a32d06;
+
+  --color-ink-50: #faf9f8;
+  --color-ink-100: #f2f0ee;
+  --color-ink-200: #e4e0dc;
+  --color-ink-300: #cdc7c1;
+  --color-ink-400: #9c938b;
+  --color-ink-500: #6f6660;
+  --color-ink-600: #514a45;
+  --color-ink-700: #3a3531;
+  --color-ink-900: #1c1917;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-ink-50);
+  color: var(--color-ink-900);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Заметный фокус — по системе ходят с клавиатуры и с внешних клавиатур терминала */
+:focus-visible {
+  outline: 3px solid var(--color-brand-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Числа денег — моноширинные цифры, чтобы столбцы сумм не «прыгали» */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
