@@ -4,14 +4,18 @@
  * Идемпотентно — повторный запуск обновляет, а не дублирует.
  */
 import { PrismaClient } from "../src/generated/prisma/client";
-import { PrismaLibSql } from "@prisma/adapter-libsql";
+import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
 import "dotenv/config";
 
-const adapter = new PrismaLibSql({
-  url: process.env.DATABASE_URL ?? "file:./dev.db",
-  authToken: process.env.DATABASE_AUTH_TOKEN,
-});
+// Сид льёт много строк подряд — идём напрямую, минуя transaction pooler,
+// если задан DIRECT_URL.
+const connectionString = process.env.DIRECT_URL ?? process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error("DATABASE_URL не задан. Скопируйте .env.example в .env");
+}
+
+const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 
 type SeedProduct = {

@@ -1,8 +1,11 @@
 -- ============================================================
--- Sálemdeme — структура базы для Supabase (PostgreSQL)
--- Выполнить один раз в Supabase → SQL Editor → New query.
--- Сгенерировано из prisma/schema.prisma.
+-- Salemdeme — структура базы для Supabase (PostgreSQL)
+--
+-- Выполнить ОДИН РАЗ: Supabase → SQL Editor → New query → вставить → Run.
+-- Файл совпадает с prisma/migrations/20260726190000_init/migration.sql,
+-- поэтому накатывать оба способа сразу не нужно — достаточно одного.
 -- ============================================================
+
 -- CreateSchema
 CREATE SCHEMA IF NOT EXISTS "public";
 
@@ -185,14 +188,14 @@ ALTER TABLE "Transaction" ADD CONSTRAINT "Transaction_orderId_fkey" FOREIGN KEY 
 ALTER TABLE "Transaction" ADD CONSTRAINT "Transaction_adminId_fkey" FOREIGN KEY ("adminId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- ============================================================
--- ЗАКРЫТИЕ ТАБЛИЦ ОТ ПУБЛИЧНОГО API SUPABASE
+-- ЗАКРЫТИЕ ТАБЛИЦ ОТ ПУБЛИЧНОГО API
 --
--- Supabase автоматически публикует всё из схемы public через
--- REST API. Без этого блока любой, кто знает anon-ключ, сможет
--- прочитать ФИО, ИИН, балансы и заказы.
+-- Supabase автоматически публикует всё из схемы public через REST API.
+-- Без этого блока любой, у кого есть publishable-ключ (а он лежит
+-- в браузере у клиента), прочитает ФИО, ИИН, балансы и заказы.
 --
--- Приложение ходит в базу напрямую через Prisma под ролью
--- postgres, которая RLS не подчиняется, — работать не перестанет.
+-- Приложение ходит в базу напрямую через Prisma под ролью postgres,
+-- которая RLS не подчиняется, — работать не перестанет.
 -- Политики намеренно не создаются: доступа через API быть не должно.
 -- ============================================================
 
@@ -203,10 +206,20 @@ ALTER TABLE "Order" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "OrderItem" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Transaction" ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
-REVOKE ALL ON SCHEMA public FROM anon, authenticated;
+-- Ролей anon и authenticated нет в обычном PostgreSQL, только в Supabase,
+-- поэтому отзываем права лишь если они существуют.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+    REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+    REVOKE ALL ON SCHEMA public FROM anon, authenticated;
 
--- Чтобы будущие таблицы тоже создавались закрытыми
-ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+    -- чтобы будущие таблицы тоже создавались закрытыми
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public
+      REVOKE ALL ON TABLES FROM anon, authenticated;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public
+      REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+  END IF;
+END
+$$;

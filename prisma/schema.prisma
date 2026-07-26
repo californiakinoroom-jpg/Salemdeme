@@ -1,5 +1,8 @@
 // Sálemdeme — система лицевых счетов
 // Деньги хранятся в целых тенге (Int), копеек нет.
+//
+// Роли и статусы хранятся строками, а не enum: так их можно менять
+// без миграции, а набор значений закреплён в src/lib/constants.ts.
 
 generator client {
   provider = "prisma-client"
@@ -7,7 +10,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // ─────────────────────────────────────────────────────────────

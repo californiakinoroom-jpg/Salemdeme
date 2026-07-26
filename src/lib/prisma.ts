@@ -1,17 +1,24 @@
 import { PrismaClient } from "@/generated/prisma/client";
-import { PrismaLibSql } from "@prisma/adapter-libsql";
+import { PrismaPg } from "@prisma/adapter-pg";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
 function createClient() {
-  const adapter = new PrismaLibSql({
-    // Локально — файл (file:./dev.db).
-    // На хостинге — libsql://…, тогда нужен ещё и токен доступа.
-    url: process.env.DATABASE_URL ?? "file:./dev.db",
-    authToken: process.env.DATABASE_AUTH_TOKEN,
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL не задан. Скопируйте .env.example в .env");
+  }
+
+  const adapter = new PrismaPg({
+    connectionString,
+    // Приложение работает через transaction pooler Supabase (порт 6543),
+    // который держит соединения общими. Одно соединение на экземпляр
+    // функции — иначе на serverless пул выбирается за считанные минуты.
+    max: 1,
   });
+
   return new PrismaClient({ adapter });
 }
 
