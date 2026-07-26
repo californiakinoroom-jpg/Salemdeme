@@ -5,14 +5,16 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
+/**
+ * Клиент создаётся при загрузке модуля, но подключение не открывает —
+ * пул соединений ленивый. Проверять здесь наличие DATABASE_URL нельзя:
+ * Next подгружает модули на этапе сборки, где переменных окружения
+ * может ещё не быть, и сборка упадёт. Отсутствие адреса выяснится
+ * при первом запросе, а заранее его проверяет `npm run db:check`.
+ */
 function createClient() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error("DATABASE_URL не задан. Скопируйте .env.example в .env");
-  }
-
   const adapter = new PrismaPg({
-    connectionString,
+    connectionString: process.env.DATABASE_URL,
     // Приложение работает через transaction pooler Supabase (порт 6543),
     // который держит соединения общими. Одно соединение на экземпляр
     // функции — иначе на serverless пул выбирается за считанные минуты.
